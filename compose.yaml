@@ -1,0 +1,32 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: forumhub
+      MYSQL_USER: forumhub
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Gere o arquivo .env antes de iniciar}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Gere o arquivo .env antes de iniciar}
+    volumes:
+      - dados:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=TCP -h 127.0.0.1 -u forumhub -D forumhub -e 'SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:mysql://db:3306/forumhub?allowPublicKeyRetrieval=true&sslMode=DISABLED
+      DB_USER: forumhub
+      DB_PASSWORD: ${DB_PASSWORD:?Gere o arquivo .env antes de iniciar}
+      JWT_SECRET: ${JWT_SECRET:?Gere o arquivo .env antes de iniciar}
+    ports:
+      - "127.0.0.1:${PORT:-8080}:8080"
+
+volumes:
+  dados:

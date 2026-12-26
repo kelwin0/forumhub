@@ -2,47 +2,46 @@ package com.alura.forumhub.service;
 
 import com.alura.forumhub.entity.Usuario;
 import com.auth0.jwt.JWT;
+import com.auth0.jwt.JWTVerifier;
 import com.auth0.jwt.algorithms.Algorithm;
 import com.auth0.jwt.exceptions.JWTVerificationException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.util.Optional;
 
 @Service
 public class TokenService {
+    private static final String EMISSOR = "forumhub-api";
+    private static final Duration VALIDADE = Duration.ofHours(2);
+    private final Algorithm algoritmo;
+    private final JWTVerifier verificador;
 
-    @Value("${api.security.token.secret}")
-    private String secret;
+    public TokenService(@Value("${api.security.token.secret}") String segredo) {
+        if (segredo == null || segredo.isBlank() || segredo.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalArgumentException("Defina JWT_SECRET com ao menos 32 bytes aleatórios.");
+        }
+        algoritmo = Algorithm.HMAC256(segredo);
+        verificador = JWT.require(algoritmo).withIssuer(EMISSOR)
+                .withClaimPresence("exp").withClaimPresence("sub").build();
+    }
 
     public String gerarToken(Usuario usuario) {
-        try {
-            Algorithm algorithm = Algorithm.HMAC256(secret);
-            return JWT.create()
-                    .withIssuer("forumhub-api")
-                    .withSubject(usuario.getEmail())
-                    .withExpiresAt(dataExpiracao())
-                    .sign(algorithm);
-        } catch (Exception e) {
-            throw new RuntimeException("Erro ao gerar token JWT", e);
-        }
+        Instant agora = Instant.now();
+        return JWT.create().withIssuer(EMISSOR).withSubject(usuario.getId().toString())
+                .withIssuedAt(agora).withExpiresAt(agora.plus(VALIDADE)).sign(algoritmo);
     }
 
-    public String getSubject(String tokenJWT) {
+    public Optional<Long> identificarUsuario(String token) {
         try {
-            Algorithm algorithm = Algorithm.HMAC256(secret);
-            return JWT.require(algorithm)
-                    .withIssuer("forumhub-api")
-                    .build()
-                    .verify(tokenJWT)
-                    .getSubject();
-        } catch (JWTVerificationException e) {
-            return "";
+            var jwt = verificador.verify(token);
+            if (jwt.getExpiresAtAsInstant() == null) return Optional.empty();
+            return Optional.of(Long.valueOf(jwt.getSubject()));
+        } catch (JWTVerificationException | NumberFormatException e) {
+            return Optional.empty();
         }
-    }
-
-    private Instant dataExpiracao() {
-        return LocalDateTime.now().plusHours(2).toInstant(ZoneOffset.of("-03:00"));
     }
 }
