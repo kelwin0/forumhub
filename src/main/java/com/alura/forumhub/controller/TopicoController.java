@@ -1,74 +1,60 @@
 package com.alura.forumhub.controller;
 
 import com.alura.forumhub.dto.*;
-import com.alura.forumhub.entity.*;
-import com.alura.forumhub.repository.*;
+import com.alura.forumhub.entity.Usuario;
+import com.alura.forumhub.service.TopicoService;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.*;
-import org.springframework.http.ResponseEntity;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.util.UriComponentsBuilder;import org.springframework.data.domain.Pageable;
+import org.springdoc.core.annotations.ParameterObject;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
-
-
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.util.UriComponentsBuilder;
 
 @RestController
 @RequestMapping("/topicos")
+@SecurityRequirement(name = "jwt")
 public class TopicoController {
+    private final TopicoService service;
 
-    @Autowired private TopicoRepository topicoRepository;
-    @Autowired private UsuarioRepository usuarioRepository;
+    public TopicoController(TopicoService service) {
+        this.service = service;
+    }
 
     @PostMapping
-    @Transactional
-    public ResponseEntity cadastrar(@RequestBody @Valid DadosCadastroTopico dados,
-                                    UriComponentsBuilder uriBuilder) {
-        if (topicoRepository.existsByTituloAndMensagem(dados.titulo(), dados.mensagem())) {
-            return ResponseEntity.badRequest().body("Ja existe um topico com esse titulo e mensagem.");
-        }
-        var autor = (Usuario) usuarioRepository.findByEmail(dados.emailAutor());
-        if (autor == null) return ResponseEntity.badRequest().body("Autor nao encontrado.");
-
-        var topico = new Topico(dados, autor);
-        topicoRepository.save(topico);
-
-        var uri = uriBuilder.path("/topicos/{id}").buildAndExpand(topico.getId()).toUri();
-        return ResponseEntity.created(uri).body(new DadosDetalhamentoTopico(topico));
+    @ApiResponse(responseCode = "201", description = "Tópico criado", useReturnTypeSchema = true)
+    public ResponseEntity<DadosDetalhamentoTopico> cadastrar(
+            @RequestBody @Valid DadosCadastroTopico dados, @AuthenticationPrincipal Usuario autor,
+            UriComponentsBuilder uriBuilder) {
+        var topico = service.cadastrar(dados, autor);
+        var uri = uriBuilder.path("/topicos/{id}").buildAndExpand(topico.id()).toUri();
+        return ResponseEntity.created(uri).body(topico);
     }
 
     @GetMapping
-    public ResponseEntity<Page<DadosListagemTopico>> listar(
-            @PageableDefault(size = 10, sort = "dataCriacao") Pageable paginacao) {
-        var page = topicoRepository.findAll(paginacao).map(DadosListagemTopico::new);
-        return ResponseEntity.ok(page);
+    public PaginaTopicos listar(
+            @ParameterObject @PageableDefault(size = 10, sort = {"dataCriacao", "id"}) Pageable paginacao) {
+        return new PaginaTopicos(service.listar(paginacao));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity detalhar(@PathVariable Long id) {
-        var optional = topicoRepository.findById(id);
-        if (!optional.isPresent()) return ResponseEntity.notFound().build();
-        return ResponseEntity.ok(new DadosDetalhamentoTopico(optional.get()));
+    public DadosDetalhamentoTopico detalhar(@PathVariable Long id) {
+        return service.detalhar(id);
     }
 
     @PutMapping("/{id}")
-    @Transactional
-    public ResponseEntity atualizar(@PathVariable Long id,
-                                    @RequestBody DadosAtualizacaoTopico dados) {
-        var optional = topicoRepository.findById(id);
-        if (!optional.isPresent()) return ResponseEntity.notFound().build();
-        Topico topico = optional.get();
-        topico.atualizarInformacoes(dados);
-        return ResponseEntity.ok(new DadosDetalhamentoTopico(topico));
+    public DadosDetalhamentoTopico atualizar(@PathVariable Long id, @RequestBody @Valid DadosAtualizacaoTopico dados,
+                                             @AuthenticationPrincipal Usuario usuario) {
+        return service.atualizar(id, dados, usuario);
     }
 
     @DeleteMapping("/{id}")
-    @Transactional
-    public ResponseEntity excluir(@PathVariable Long id) {
-        var optional = topicoRepository.findById(id);
-        if (!optional.isPresent()) return ResponseEntity.notFound().build();
-        topicoRepository.deleteById(id);
-        return ResponseEntity.noContent().build();
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void excluir(@PathVariable Long id, @AuthenticationPrincipal Usuario usuario) {
+        service.excluir(id, usuario);
     }
 }
